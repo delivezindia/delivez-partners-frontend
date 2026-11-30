@@ -26,7 +26,10 @@ interface DispatchInfo { offeredTo: Offered | null; needsManual?: boolean; rider
 interface TaskRow {
   id: string;
   status: string;
-  order: { orderNumber: string; placedAt: string; grandTotal: number; paymentMode?: string; isTestOrder?: boolean } | null;
+  source?: 'LOCAL' | 'ONE';
+  order: { orderNumber: string; placedAt: string; grandTotal: number; paymentMode?: string; isTestOrder?: boolean; vertical?: string } | null;
+  /** Delivez One bookings (no shop order). */
+  one?: { service: string; bookingNumber: string; pickupName: string; dropName: string; cancelled: boolean } | null;
   store: { name: string; city?: string | null } | null;
   pickup: { address: string | null };
   drop: { address: string | null; contactPhone?: string | null };
@@ -65,6 +68,10 @@ interface Driver {
   canAssign: boolean;
   blockedReason?: string | null;
   autoDispatchOff?: string | null;
+  /** The app module the driver works in (food, quickCommerce, localBazaar, personalCourier…). */
+  module?: string | null;
+  /** Set when this job is of another module than the driver's. */
+  moduleMismatch?: string | null;
 }
 
 const TABS: { key: Tab; label: string; count?: (s?: Summary) => number | undefined }[] = [
@@ -101,6 +108,29 @@ const HISTORY_ACTION: Record<string, string> = {
 };
 const DECLINE_TEXT: Record<string, string> = { TOO_FAR: 'too far', VEHICLE_ISSUE: 'vehicle issue', ON_BREAK: 'on a break', LOW_BATTERY: 'low battery', UNSAFE_AREA: 'unsafe area', OTHER: 'other', NO_RESPONSE: 'no answer' };
 const ANSWER: Record<string, string> = { DECLINED: 'declined', EXPIRED: 'no answer', CANCELLED: 'withdrawn' };
+
+type Source = '' | 'LOCAL' | 'ONE';
+const SOURCES: { key: Source; label: string }[] = [
+  { key: '', label: 'All' },
+  { key: 'LOCAL', label: 'Delivez Now' },
+  { key: 'ONE', label: 'Delivez One' },
+];
+const VERTICAL_LABEL: Record<string, string> = { EAT: 'Food', GROCERY: 'Grocery', PHARMACY: 'Pharmacy', LOCAL_STORES: 'Local Bazaar', DIAGNOSTICS: 'Lab tests', RUSH: 'Rush' };
+const SERVICE_LABEL: Record<string, string> = { COURIER: 'Courier', FORGOT_SOMETHING: 'Forget Something', RETURN_PICKUP: 'Return Pickup' };
+const MODULE_LABEL: Record<string, string> = { food: 'Food', quickCommerce: 'Quick Commerce', localBazaar: 'Local Bazaar', personalCourier: 'Personal Courier', forgetSomething: 'Forget Something', returnPickup: 'Return Pickup' };
+/** Order number (Delivez Now) or booking number (Delivez One). */
+const jobNo = (t: TaskRow) => t.order?.orderNumber ?? t.one?.bookingNumber ?? '—';
+/** Where the driver picks up: the shop, or the Delivez One sender. */
+const fromName = (t: TaskRow) => t.store?.name ?? t.one?.pickupName ?? '—';
+function KindBadge({ t }: { t: TaskRow }) {
+  const one = !!t.one;
+  const label = one ? `Delivez One · ${SERVICE_LABEL[t.one!.service] ?? t.one!.service}` : t.order?.vertical ? `Delivez Now · ${VERTICAL_LABEL[t.order.vertical] ?? t.order.vertical}` : 'Delivez Now';
+  return (
+    <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${one ? 'bg-dz-blue-soft text-dz-blue' : 'bg-dz-yellow-soft text-ink'}`} data-kind={one ? t.one!.service : t.order?.vertical ?? 'LOCAL'}>
+      {label}
+    </span>
+  );
+}
 
 const rupees = (paise: number | null | undefined) => `₹${((paise ?? 0) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const waited = (min: number | null | undefined) => {
@@ -193,19 +223,24 @@ function TaskSummary({ task }: { task: TaskRow }) {
   return (
     <div className="rounded-xl border border-line bg-soft p-4 text-sm">
       <div className="flex items-center justify-between">
-        <span className="font-extrabold">{task.order?.orderNumber}</span>
+        <span className="font-extrabold">
+          {jobNo(task)} <KindBadge t={task} />
+        </span>
         <StatusBadge status={task.status} />
       </div>
       <div className="mt-3 space-y-2 text-ink-2">
         <div className="flex gap-2">
           <Store size={15} className="mt-0.5 shrink-0 text-ink-3" />
           <span>
-            <b>{task.store?.name}</b> · {task.pickup.address || '—'}
+            <b>{fromName(task)}</b> · {task.pickup.address || '—'}
           </span>
         </div>
         <div className="flex gap-2">
           <MapPin size={15} className="mt-0.5 shrink-0 text-ink-3" />
-          <span>{task.drop.address || '—'}</span>
+          <span>
+            {task.one ? <b>{task.one.dropName} · </b> : null}
+            {task.drop.address || '—'}
+          </span>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-3">
@@ -241,7 +276,7 @@ function AssignDrawer({ task, change, onClose, onDone }: { task: TaskRow; change
     try {
       const body = change ? { riderId: picked, reason: text.trim() } : { riderId: picked, note: text.trim() || undefined };
       const updated = await api<TaskRow>(`/admin/dispatch/tasks/${task.id}/${change ? 'reassign' : 'assign'}`, { method: 'POST', body });
-      onDone(`${updated.order?.orderNumber}: ${updated.driver?.name || 'driver'} ${change ? 'is the new driver' : 'assigned'}`);
+      onDone(`${jobNo(updated)}: ${updated.driver?.name || 'driver'} ${change ? 'is the new driver' : 'assigned'}`);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -257,7 +292,9 @@ function AssignDrawer({ task, change, onClose, onDone }: { task: TaskRow; change
           ? `Now with ${task.driver?.name || 'a driver'}. Allowed until the order is picked up.`
           : task.dispatch?.offeredTo
             ? `Auto-dispatch is offering this to ${task.dispatch.offeredTo.name || task.dispatch.offeredTo.code}. Assigning by hand withdraws that offer.`
-            : 'Best choices are listed first: online, nearest to the shop, least busy.'
+            : task.one
+              ? 'Delivez One jobs go only to drivers approved for that module. Best choices first: online, nearest to the pickup, least busy.'
+              : 'Best choices are listed first: online, nearest to the shop, least busy.'
       }
       onClose={onClose}
       footer={
@@ -310,12 +347,22 @@ function AssignDrawer({ task, change, onClose, onDone }: { task: TaskRow; change
                     {d.paused ? 'Paused' : d.isOnline ? 'Online' : 'Offline'}
                   </span>
                   {d.isCurrent && <span className="rounded-full bg-dz-blue-soft px-2 py-0.5 text-xs font-bold text-dz-blue">Current driver</span>}
+                  {d.module && (
+                    <span className="rounded-full bg-soft px-2 py-0.5 text-xs font-bold text-ink-2" data-driver-module>
+                      {MODULE_LABEL[d.module] ?? d.module}
+                    </span>
+                  )}
                 </div>
+                {d.moduleMismatch && d.canAssign && (
+                  <div className="mt-1 text-xs font-bold text-amber-700" data-module-warning>
+                    Other module: {d.moduleMismatch}
+                  </div>
+                )}
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-ink-3">
                   <span>{d.vehicleType || 'Vehicle not set'}</span>
                   {d.city && <span>{d.city}</span>}
                   <span>{d.activeTasks === 0 ? 'Free' : `Carrying ${d.activeTasks} of ${d.maxActiveTasks ?? '?'}`}</span>
-                  <span>{d.distanceToPickupKm != null ? `${d.distanceToPickupKm} km from shop · about ${d.etaToPickupMin} min` : 'Location not known'}</span>
+                  <span>{d.distanceToPickupKm != null ? `${d.distanceToPickupKm} km from ${task.one ? 'pickup' : 'shop'} · about ${d.etaToPickupMin} min` : 'Location not known'}</span>
                   <span className={d.gpsLive ? 'text-dz-green' : ''}>{d.gpsLive ? 'GPS live' : d.lastSeenMinutes != null ? `GPS ${waited(d.lastSeenMinutes)} old` : 'No GPS yet'}</span>
                   {d.acceptRate7d != null && <span>Accepts {Math.round(d.acceptRate7d * 100)}% of offers</span>}
                   <span>{d.phone}</span>
@@ -341,7 +388,7 @@ function UnassignDrawer({ task, onClose, onDone }: { task: TaskRow; onClose: () 
     setBusy(true);
     try {
       await api(`/admin/dispatch/tasks/${task.id}/unassign`, { method: 'POST', body: { reason: reason.trim() } });
-      onDone(`${task.order?.orderNumber}: driver removed. It needs a driver again.`);
+      onDone(`${jobNo(task)}: driver removed. It needs a driver again.`);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -379,7 +426,7 @@ function UnassignDrawer({ task, onClose, onDone }: { task: TaskRow; onClose: () 
 function DetailDrawer({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const { data: task, error } = useQuery({ queryKey: ['dispatch-task', taskId], queryFn: () => api<TaskDetail>(`/admin/dispatch/tasks/${taskId}`), refetchInterval: 10_000 });
   return (
-    <Drawer title="Delivery details" subtitle={task?.order?.orderNumber} onClose={onClose}>
+    <Drawer title="Delivery details" subtitle={task ? jobNo(task) : undefined} onClose={onClose}>
       {error ? (
         <ErrorBox error={errorText(error)} />
       ) : !task ? (
@@ -392,13 +439,20 @@ function DetailDrawer({ taskId, onClose }: { taskId: string; onClose: () => void
               [
                 ['Driver', task.driver ? `${task.driver.name} (${task.driver.code})` : 'None yet'],
                 ['Driver phone', task.driver?.phone || '—'],
-                ['Order placed', fmtDate(task.order?.placedAt)],
-                ['Order total', `${rupees(task.order?.grandTotal)}${task.order?.paymentMode ? ` · ${task.order.paymentMode}` : ''}`],
+                ...((task.one
+                  ? [
+                      ['Delivez One service', SERVICE_LABEL[task.one.service] ?? task.one.service],
+                      ['Receiver', task.one.dropName],
+                    ]
+                  : [
+                      ['Order placed', fmtDate(task.order?.placedAt)],
+                      ['Order total', `${rupees(task.order?.grandTotal)}${task.order?.paymentMode ? ` · ${task.order.paymentMode}` : ''}`],
+                    ]) as [string, string][]),
                 ['Assigned', fmtDate(task.assignedAt)],
                 ['Picked up', fmtDate(task.pickedUpAt)],
                 ['Delivered', fmtDate(task.deliveredAt)],
                 ['Customer phone', task.drop.contactPhone || '—'],
-              ] as const
+              ] as [string, string][]
             ).map(([k, v]) => (
               <div key={k}>
                 <dt className="text-xs text-ink-3">{k}</dt>
@@ -456,6 +510,8 @@ export default function DriverAssignment() {
   const cityList = cities.data?.items ?? [];
   const cityLabel = city ? (cityList.find((c) => c.id === city)?.name ?? '') : cities.data?.allCities ? 'All cities' : cityList.map((c) => c.name).join(', ');
   const [tab, setTab] = useState<Tab>('UNASSIGNED');
+  // Delivez Now shop orders, Delivez One bookings, or both.
+  const [source, setSource] = useState<Source>('');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -472,9 +528,10 @@ export default function DriverAssignment() {
   }, [flash]);
 
   const live = drawer ? false : 10_000;
-  const summary = useQuery({ queryKey: ['dispatch-summary', city], queryFn: () => api<Summary>(`/admin/dispatch/summary${city ? `?cityId=${city}` : ''}`), refetchInterval: live });
-  const params = new URLSearchParams({ tab, page: String(page), pageSize: String(PAGE_SIZE), ...(q ? { search: q } : {}), ...(city ? { cityId: city } : {}) });
-  const tasks = useQuery({ queryKey: ['dispatch-tasks', tab, q, page, city], queryFn: () => api<{ total: number; items: TaskRow[] }>(`/admin/dispatch/tasks?${params}`), refetchInterval: live });
+  const sumParams = new URLSearchParams({ ...(city ? { cityId: city } : {}), ...(source ? { source } : {}) }).toString();
+  const summary = useQuery({ queryKey: ['dispatch-summary', city, source], queryFn: () => api<Summary>(`/admin/dispatch/summary${sumParams ? `?${sumParams}` : ''}`), refetchInterval: live });
+  const params = new URLSearchParams({ tab, page: String(page), pageSize: String(PAGE_SIZE), ...(q ? { search: q } : {}), ...(city ? { cityId: city } : {}), ...(source ? { source } : {}) });
+  const tasks = useQuery({ queryKey: ['dispatch-tasks', tab, q, page, city, source], queryFn: () => api<{ total: number; items: TaskRow[] }>(`/admin/dispatch/tasks?${params}`), refetchInterval: live });
   const s = summary.data;
   const data = tasks.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
@@ -494,7 +551,7 @@ export default function DriverAssignment() {
         title="Driver assignment"
         sub={
           <>
-            Give Delivez Go store orders to drivers, change a driver, and follow each delivery.
+            Give Delivez Now orders and Delivez One bookings to drivers, change a driver, and follow each delivery.
             {cityLabel && (
               <span className="ml-2 inline-flex items-center gap-1 rounded-full border-[1.5px] border-black bg-dz-yellow-soft px-2.5 py-0.5 text-xs font-bold text-ink" data-city-scope>
                 <MapPin size={12} aria-hidden /> {cityLabel}
@@ -504,6 +561,24 @@ export default function DriverAssignment() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <div className="flex rounded-lg border-[1.5px] border-black p-0.5" role="radiogroup" aria-label="Which deliveries">
+              {SOURCES.map((o) => (
+                <button
+                  key={o.key || 'ALL'}
+                  type="button"
+                  role="radio"
+                  aria-checked={source === o.key}
+                  data-source={o.key || 'ALL'}
+                  onClick={() => {
+                    setSource(o.key);
+                    setPage(1);
+                  }}
+                  className={`rounded-md px-3 py-1.5 text-sm font-bold ${source === o.key ? 'bg-black text-white' : 'text-ink-2 hover:bg-soft'}`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
             {cityList.length > 1 && (
               <select
                 aria-label="City"
@@ -600,7 +675,7 @@ export default function DriverAssignment() {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              placeholder="Order number, shop or driver"
+              placeholder="Order / booking number, shop or driver"
               aria-label="Search deliveries"
               className={`${inputCls} pl-9`}
             />
@@ -617,8 +692,8 @@ export default function DriverAssignment() {
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead className="border-b border-line text-xs uppercase tracking-wide text-ink-3">
               <tr>
-                <th className="px-4 py-3">Order</th>
-                <th className="px-4 py-3">Shop → Customer</th>
+                <th className="px-4 py-3">Order / booking</th>
+                <th className="px-4 py-3">Pickup → Customer</th>
                 <th className="px-4 py-3">Payment</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Driver</th>
@@ -640,27 +715,32 @@ export default function DriverAssignment() {
                 </tr>
               ) : (
                 data.items.map((t) => (
-                  <tr key={t.id} className="border-b border-line align-top last:border-0 hover:bg-soft" data-task={t.order?.orderNumber}>
+                  <tr key={t.id} className="border-b border-line align-top last:border-0 hover:bg-soft" data-task={jobNo(t)}>
                     <td className="px-4 py-3">
                       <button onClick={() => setDrawer({ type: 'DETAIL', task: t })} className="font-extrabold hover:text-dz-red" data-open-detail>
-                        {t.order?.orderNumber || '—'}
+                        {jobNo(t)}
                       </button>
-                      <div className="text-xs text-ink-3">{fmtDate(t.order?.placedAt)}</div>
+                      <div>
+                        <KindBadge t={t} />
+                      </div>
+                      {t.order?.placedAt && <div className="text-xs text-ink-3">{fmtDate(t.order.placedAt)}</div>}
+                      {t.one?.cancelled && <span className="mt-1 inline-block rounded bg-dz-red-soft px-1.5 py-0.5 text-[10px] font-bold uppercase text-dz-red">Cancelled by customer</span>}
                       {t.order?.isTestOrder && <span className="mt-1 inline-block rounded bg-soft px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink-3">Test order</span>}
                     </td>
                     <td className="max-w-xs px-4 py-3">
                       <div className="font-bold">
-                        {t.store?.name}
+                        {fromName(t)}
                         {t.store?.city && <span className="font-normal text-ink-3"> · {t.store.city}</span>}
                       </div>
                       <div className="truncate text-xs text-ink-3" title={t.drop.address || ''}>
-                        To: {t.drop.address || '—'}
+                        To: {t.one ? `${t.one.dropName}, ` : ''}
+                        {t.drop.address || '—'}
                       </div>
                       {t.distanceKm != null && <div className="text-xs text-ink-3">{t.distanceKm} km</div>}
                     </td>
                     <td className="px-4 py-3">
                       {t.codToCollect ? <span className="font-bold">Collect {rupees(t.codToCollect)}</span> : <span className="text-ink-2">Paid online</span>}
-                      <div className="text-xs text-ink-3">Total {rupees(t.order?.grandTotal)}</div>
+                      <div className="text-xs text-ink-3">{t.one ? 'Delivez One booking' : `Total ${rupees(t.order?.grandTotal)}`}</div>
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={t.status} />
