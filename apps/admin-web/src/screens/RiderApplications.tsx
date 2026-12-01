@@ -13,6 +13,8 @@ interface Row {
   name: string | null;
   phone: string;
   pincode: string | null;
+  module: string | null;
+  hub: string | null;
   vehicleCategory: string | null;
   vehicleProvider: string | null;
   vehicleRegistration: string | null;
@@ -74,6 +76,7 @@ export default function RiderApplications() {
             <thead className="border-b border-line text-left text-xs uppercase tracking-wide text-ink-3">
               <tr>
                 <th className="px-4 py-3">Rider</th>
+                <th className="px-4 py-3">Module</th>
                 <th className="px-4 py-3">Vehicle</th>
                 <th className="px-4 py-3">Pincode</th>
                 <th className="px-4 py-3">Documents</th>
@@ -91,6 +94,10 @@ export default function RiderApplications() {
                     <div className="text-xs text-ink-3">
                       {r.riderCode} · {r.phone.replace(/^\+91/, '')}
                     </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    {r.module ? r.module.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()) : <span className="text-ink-3">—</span>}
+                    {r.hub && <div className="text-xs text-ink-3">{r.hub}</div>}
                   </td>
                   <td className="px-4 py-3">
                     {r.vehicleCategory ? `${VEHICLE[r.vehicleCategory] ?? r.vehicleCategory}${r.vehicleProvider === 'COMPANY_PROVIDED' ? ' · company' : ''}` : '—'}

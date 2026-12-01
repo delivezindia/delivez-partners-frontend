@@ -89,7 +89,7 @@ export default function RiderReview() {
   const { data: a, isLoading, error } = useQuery({ queryKey: ['rider-app', id], queryFn: () => api<Application>(`/admin/riders/applications/${id}`) });
   const { data: opts } = useQuery({ queryKey: ['rider-options'], queryFn: () => api<Options>('/rider/registration/options'), staleTime: Infinity });
   const { data: cities } = useQuery({ queryKey: ['cities'], queryFn: () => api<City[]>('/admin/cities') });
-  const [ask, setAsk] = useState<null | { kind: 'reject-doc'; doc: Doc } | { kind: 'changes' | 'reject' | 'suspend' } | { kind: 'approve' }>(null);
+  const [ask, setAsk] = useState<null | { kind: 'reject-doc'; doc: Doc } | { kind: 'changes' | 'reject' | 'suspend' } | { kind: 'approve' | 'module' }>(null);
   const [reason, setReason] = useState('');
   const [city, setCity] = useState('');
   const [module, setModule] = useState('');
@@ -181,6 +181,20 @@ export default function RiderReview() {
                   Reject
                 </Button>
               </>
+            )}
+            {a.status === 'APPROVED' && !suspended && canAct && (
+              <Button
+                variant="outline"
+                disabled={run.isPending}
+                onClick={() => {
+                  setModule(a.rider.assignedModule ?? '');
+                  setHub(a.rider.hubName ?? '');
+                  setAsk({ kind: 'module' });
+                }}
+                data-switch-module
+              >
+                Switch module
+              </Button>
             )}
             {a.status === 'APPROVED' && !suspended && (
               <Button variant="outline" className="!border-dz-red !text-dz-red" disabled={run.isPending} onClick={() => setAsk({ kind: 'suspend' })}>
@@ -325,6 +339,43 @@ export default function RiderReview() {
         </div>
       </div>
 
+      {ask?.kind === 'module' && (
+        <Modal title="Switch module" onClose={() => setAsk(null)}>
+          <p className="text-sm text-ink-2">
+            From now on the rider is only offered <b>this module's</b> jobs. An offer still open for the old module is withdrawn; a delivery they are carrying is finished as usual.
+          </p>
+          <label className="mt-4 block text-sm font-bold">
+            Module in the rider app
+            <select value={module} onChange={(e) => setModule(e.target.value)} className={`${inputCls} mt-1`} data-switch-module-select>
+              <option value="">Choose a module…</option>
+              {opts?.agentModules?.map((m) => (
+                <option key={m} value={m}>
+                  {moduleName(m)}
+                  {m === a.rider.assignedModule ? ' (current)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mt-4 block text-sm font-bold">
+            Hub (optional)
+            <input value={hub} onChange={(e) => setHub(e.target.value)} maxLength={80} placeholder="e.g. Indiranagar hub" className={`${inputCls} mt-1`} />
+          </label>
+          <ErrorBox error={run.error ? errorText(run.error) : null} />
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAsk(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="green"
+              disabled={!module || run.isPending}
+              onClick={() => run.mutate({ path: `/admin/riders/${a.rider.id}/module`, body: { module, hub: hub.trim() }, ok: `Switched to ${moduleName(module)} — the rider now gets only that module's jobs` })}
+              data-confirm-switch-module
+            >
+              Switch
+            </Button>
+          </div>
+        </Modal>
+      )}
       {ask?.kind === 'approve' && (
         <Modal title="Approve rider" onClose={() => setAsk(null)}>
           <p className="text-sm text-ink-2">The rider can then go online and will be offered orders from shops in this city.</p>
@@ -372,7 +423,7 @@ export default function RiderReview() {
           </div>
         </Modal>
       )}
-      {ask && ask.kind !== 'approve' && (
+      {ask && ask.kind !== 'approve' && ask.kind !== 'module' && (
         <Modal
           title={ask.kind === 'reject-doc' ? `Reject ${DOC_NAME[ask.doc.type] ?? ask.doc.type}` : ask.kind === 'changes' ? 'Send back for changes' : ask.kind === 'reject' ? 'Reject application' : 'Suspend rider'}
           onClose={() => setAsk(null)}
