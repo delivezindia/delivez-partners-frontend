@@ -116,8 +116,8 @@ const SOURCES: { key: Source; label: string }[] = [
   { key: 'ONE', label: 'Delivez One' },
 ];
 const VERTICAL_LABEL: Record<string, string> = { EAT: 'Food', GROCERY: 'Grocery', PHARMACY: 'Pharmacy', LOCAL_STORES: 'Local Bazaar', DIAGNOSTICS: 'Lab tests', RUSH: 'Rush' };
-const SERVICE_LABEL: Record<string, string> = { COURIER: 'Courier', FORGOT_SOMETHING: 'Forget Something', RETURN_PICKUP: 'Return Pickup' };
-const MODULE_LABEL: Record<string, string> = { food: 'Food', quickCommerce: 'Quick Commerce', localBazaar: 'Local Bazaar', personalCourier: 'Personal Courier', forgetSomething: 'Forget Something', returnPickup: 'Return Pickup' };
+const SERVICE_LABEL: Record<string, string> = { COURIER: 'Courier', FORGOT_SOMETHING: 'Forget Something', RETURN_PICKUP: 'Return Pickup', AIRPORT_LUGGAGE: 'Airport Luggage', CONFIDENTIAL: 'Confidential' };
+const MODULE_LABEL: Record<string, string> = { food: 'Food', quickCommerce: 'Quick Commerce', localBazaar: 'Local Bazaar', personalCourier: 'Personal Courier', forgetSomething: 'Forget Something', returnPickup: 'Return Pickup', airportLuggage: 'Airport Luggage', confidential: 'Confidential' };
 /** Order number (Delivez Now) or booking number (Delivez One). */
 const jobNo = (t: TaskRow) => t.order?.orderNumber ?? t.one?.bookingNumber ?? '—';
 /** Where the driver picks up: the shop, or the Delivez One sender. */
