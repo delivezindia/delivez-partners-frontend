@@ -5,6 +5,7 @@ import { api, errorText } from '../lib/api';
 import { CAN, can } from '../lib/types';
 import { Button, Card, ErrorBox, fmtDate, inputCls, PageHead } from '../components/ui';
 import { useMe } from './Layout';
+import { TestModeButton } from '../components/TestMode';
 
 // ───────── shapes (GET /admin/dispatch/…) ─────────
 type Tab = 'UNASSIGNED' | 'ASSIGNED' | 'ON_THE_WAY' | 'DONE' | 'ALL';
@@ -598,6 +599,7 @@ export default function DriverAssignment() {
                 ))}
               </select>
             )}
+            <TestModeButton role={me?.role} />
             <Button variant="outline" onClick={refresh}>
               <RefreshCcw size={15} className={tasks.isFetching ? 'animate-spin' : ''} /> Refresh
             </Button>

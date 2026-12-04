@@ -5,6 +5,7 @@ import { api, useAuth } from '../lib/api';
 import { CAN, can, DISPATCH_ONLY, type AdminMe, type AdminRole } from '../lib/types';
 import { Brand } from '../components/ui';
 import { AdminBell } from '../components/AdminBell';
+import { TestModeBanner } from '../components/TestMode';
 import { disablePush } from '../lib/push';
 
 export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<AdminMe>('/admin/me'), staleTime: 5 * 60_000 });
@@ -99,6 +100,7 @@ export default function Layout() {
           {nav.map(link)}
         </nav>
       </header>
+      <TestModeBanner />
       <main className="mx-auto max-w-[1400px] px-5 py-6">
         <Outlet />
       </main>
