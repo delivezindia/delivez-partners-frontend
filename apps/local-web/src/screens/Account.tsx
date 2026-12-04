@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, Briefcase, FlaskConical, Home, LifeBuoy, LogOut,
 import { Field, Select, TextInput, Toggle } from '../components/form';
 import { Button, ErrorText } from '../components/ui';
 import { api } from '../lib/api';
+import { openConsentDialog } from '../components/Consent';
 import { useAuth } from '../lib/auth-store';
 import { useI18n, type LanguageCode } from '../lib/i18n';
 import { ADDRESS_LABEL } from '../lib/labels';
@@ -172,6 +173,16 @@ export default function Account() {
                   );
                 })}
               </ul>
+            </section>
+
+            <section className="rounded-2xl bg-white p-4 ring-1 ring-line">
+              <button type="button" onClick={openConsentDialog} data-open-consent className="flex w-full items-center justify-between gap-3 text-left">
+                <span>
+                  <span className="block font-bold">Consent preferences</span>
+                  <span className="block text-sm text-ink-2">What you agreed to share with Delivez, and whether you receive offers</span>
+                </span>
+                <span aria-hidden className="text-xl text-ink-3">›</span>
+              </button>
             </section>
 
             <section className="rounded-2xl bg-white p-4 ring-1 ring-line">

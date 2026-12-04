@@ -1,4 +1,5 @@
 import { Suspense, useEffect, type ReactNode } from 'react';
+import { ConsentHost } from './components/Consent';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuth } from './lib/auth-store';
@@ -87,6 +88,7 @@ export default function App() {
             </Routes>
           </Suspense>
           <CartBar />
+          <ConsentHost />
         </ErrorBoundary>
         <OfflineBanner />
       </BrowserRouter>
