@@ -105,7 +105,7 @@ const BANK_STATUS: Record<NonNullable<OnboardingView['bank']>['verificationStatu
 export function BankStep({ view, storeId, submit, refresh }: StepProps) {
   const vendor = view.session.flowVersion === 'VENDOR_V1';
   const bank = view.bank;
-  const [editing, setEditing] = useState(!bank || bank.verificationStatus === 'FAILED');
+  const [editing, setEditing] = useState(!bank || (bank.verificationStatus === 'FAILED' && !bank.reviewNote));
   const [form, setForm] = useState({
     accountHolderName: bank?.accountHolderName ?? view.partnerAccount.legalName,
     accountNumber: '',
@@ -177,7 +177,12 @@ export function BankStep({ view, storeId, submit, refresh }: StepProps) {
                 {bank.accountNumberLast4 ? `${bank.bankName ?? 'Account'} ••••${bank.accountNumberLast4} · ${bank.ifsc}` : bank.upiId}
               </p>
               {bank.verificationStatus === 'PENNY_DROP_PENDING' && (
-                <p className="mt-1 text-xs text-amber-700">The name on the account didn't fully match your business name. Our finance team will verify it — payouts are not delayed.</p>
+                <p className="mt-1 text-xs text-amber-700">The name on the account didn't fully match your business name. Our finance team will check it against your cancelled cheque or passbook. Payouts start once it is verified.</p>
+              )}
+              {bank.verificationStatus === 'FAILED' && bank.reviewNote && (
+                <p className="mt-1 text-xs text-red-700" data-bank-review-note>
+                  Our finance team could not accept this account: {bank.reviewNote}. Add the account again.
+                </p>
               )}
             </div>
             <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${BANK_STATUS[bank.verificationStatus].cls}`}>{BANK_STATUS[bank.verificationStatus].label}</span>

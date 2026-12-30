@@ -43,10 +43,20 @@ export default function RiderApplications() {
   const [search, setSearch] = useState('');
   const q = new URLSearchParams({ pageSize: '100', ...(status ? { status } : {}), ...(search.trim() ? { search: search.trim() } : {}) });
   const { data, isLoading } = useQuery({ queryKey: ['rider-apps', status, search], queryFn: () => api<List>(`/admin/riders/applications?${q}`), refetchInterval: 30_000 });
+  const payouts = useQuery({ queryKey: ['rider-payout-accounts', 'PENDING'], queryFn: () => api<{ counts: Record<string, number> }>('/admin/riders/payout-accounts?status=PENDING'), refetchInterval: 60_000 });
+  const toCheck = payouts.data?.counts.PENDING ?? 0;
 
   return (
     <div className="space-y-5">
-      <PageHead title="Riders" sub="Delivery partners who signed up in the rider app. Check their documents, then approve so they can go online and get orders." />
+      <PageHead
+        title="Riders"
+        sub="Delivery partners who signed up in the rider app. Check their documents, then approve so they can go online and get orders."
+        actions={
+          <Link to="/riders/payout-accounts" className="rounded-[9px] border-[1.5px] border-black px-3 py-2 text-sm font-bold" data-payout-accounts-link>
+            Payout accounts{toCheck ? ` · ${toCheck} to check` : ''}
+          </Link>
+        }
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex gap-1 overflow-x-auto border-b-[1.5px] border-line" role="tablist">
           {TABS.map((t) => (

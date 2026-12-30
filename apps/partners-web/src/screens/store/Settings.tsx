@@ -388,11 +388,13 @@ function DocumentsSection() {
   );
 }
 
+const BANK_LABEL: Record<string, string> = { VERIFIED: 'verified', PENNY_DROP_PENDING: 'being checked', FAILED: 'not accepted', UNVERIFIED: 'not verified' };
+
 function BankSection() {
   const { storeId } = useStoreContext();
   const { data, isLoading, error } = useQuery({
     queryKey: ['bank', storeId],
-    queryFn: () => api<{ settlementCycle: string; commissionPct: number; account: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string } | null }>(`/partners/stores/${storeId}/bank-account`),
+    queryFn: () => api<{ settlementCycle: string; commissionPct: number; account: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; reviewNote?: string | null } | null }>(`/partners/stores/${storeId}/bank-account`),
   });
   if (isLoading) return <p className="text-ink-3">Loading…</p>;
   if (error || !data) return <ErrorText>{errorMessageOf(error)}</ErrorText>;
@@ -404,9 +406,15 @@ function BankSection() {
             <div>
               <p className="font-extrabold">{data.account.accountHolderName}</p>
               <p className="text-sm text-ink-2">{data.account.accountNumberLast4 ? `${data.account.bankName ?? 'Account'} ••••${data.account.accountNumberLast4} · ${data.account.ifsc}` : data.account.upiId}</p>
+              {data.account.verificationStatus === 'PENNY_DROP_PENDING' && <p className="mt-1 text-xs text-ink-2">Our finance team is checking this account against your bank proof. Payouts start once it is verified.</p>}
+              {data.account.verificationStatus === 'FAILED' && data.account.reviewNote && (
+                <p className="mt-1 text-xs font-bold text-dz-red" data-bank-review-note>
+                  Not accepted: {data.account.reviewNote}
+                </p>
+              )}
             </div>
-            <span className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${data.account.verificationStatus === 'VERIFIED' ? 'border-dz-green bg-dz-green-soft text-dz-green' : 'border-dz-yellow-strong bg-dz-yellow-soft'}`}>
-              {data.account.verificationStatus.replace(/_/g, ' ').toLowerCase()}
+            <span className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${data.account.verificationStatus === 'VERIFIED' ? 'border-dz-green bg-dz-green-soft text-dz-green' : data.account.verificationStatus === 'FAILED' ? 'border-dz-red text-dz-red' : 'border-dz-yellow-strong bg-dz-yellow-soft'}`}>
+              {BANK_LABEL[data.account.verificationStatus] ?? data.account.verificationStatus.replace(/_/g, ' ').toLowerCase()}
             </span>
           </div>
         ) : (
@@ -414,6 +422,7 @@ function BankSection() {
         )}
         <p className="mt-4 text-sm text-ink-2">To change your payout account, contact partner support. For your safety, a change needs OTP re-verification and holds settlements for 48 hours.</p>
       </Card>
+      <PayoutsCard />
       <Card title="Commercials">
         <dl className="grid grid-cols-[160px_1fr] gap-y-2 text-sm">
           <dt className="text-ink-3">Commission</dt>
@@ -425,6 +434,79 @@ function BankSection() {
         </dl>
       </Card>
     </div>
+  );
+}
+
+type Payout = { id: string; periodStart: string; periodEnd: string; grossSales: number; commission: number; refunds: number; adjustments: number; netPayable: number; status: string; utr: string | null; paidAt: string | null };
+
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
+const signed = (paise: number) => (paise < 0 ? `− ${rupees(-paise)}` : paise > 0 ? `+ ${rupees(paise)}` : rupees(0));
+
+/** What Delivez has paid into the payout account, as finance (Delivez Vault) recorded each payment. */
+function PayoutsCard() {
+  const { storeId } = useStoreContext();
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['payouts', storeId],
+    queryFn: () => api<{ totalPaid: number; lastPaidAt: string | null; payouts: Payout[] }>(`/partners/stores/${storeId}/payouts`),
+  });
+  return (
+    <Card title="Payouts">
+      {isLoading ? (
+        <p className="text-ink-3">Loading…</p>
+      ) : error || !data ? (
+        <ErrorText>{errorMessageOf(error)}</ErrorText>
+      ) : data.payouts.length === 0 ? (
+        <p className="text-ink-3">No payouts yet. Each payout appears here once Delivez has paid it, with the bank reference (UTR).</p>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-ink-2">
+            {rupees(data.totalPaid)} paid in the last {data.payouts.length} payout{data.payouts.length === 1 ? '' : 's'}
+            {data.lastPaidAt ? `; the latest on ${day(data.lastPaidAt)}` : ''}.
+          </p>
+          <div className="overflow-x-auto rounded-[14px] border border-line">
+            <table className="w-full min-w-[760px] text-sm">
+              <thead className="bg-soft text-left text-xs uppercase tracking-wide text-ink-3">
+                <tr>
+                  <th className="px-4 py-3">Orders up to</th>
+                  <th className="px-4 py-3 text-right">Sales</th>
+                  <th className="px-4 py-3 text-right">Commission and fees</th>
+                  <th className="px-4 py-3 text-right">Refunds</th>
+                  <th className="px-4 py-3 text-right">Adjustments</th>
+                  <th className="px-4 py-3 text-right">Paid to you</th>
+                  <th className="px-4 py-3">Paid on</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {data.payouts.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3">
+                      <b className="block">{day(p.periodEnd)}</b>
+                      <span className="text-xs text-ink-3">from {day(p.periodStart)}</span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">{rupees(p.grossSales)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">{p.commission ? `− ${rupees(p.commission)}` : rupees(0)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">{p.refunds ? `− ${rupees(p.refunds)}` : rupees(0)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right">{signed(p.adjustments)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right font-extrabold">{rupees(p.netPayable)}</td>
+                    <td className="px-4 py-3">
+                      {p.status === 'PAID' ? (
+                        <>
+                          <b className="block">{day(p.paidAt)}</b>
+                          {p.utr && <span className="text-xs text-ink-3">UTR {p.utr}</span>}
+                        </>
+                      ) : (
+                        <span className="text-ink-3">{p.status.replace(/_/g, ' ').toLowerCase()}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-ink-3">Adjustments include money held back for possible refunds or chargebacks, and its release later. For a question about a payout, contact partner support with the UTR.</p>
+        </>
+      )}
+    </Card>
   );
 }
 

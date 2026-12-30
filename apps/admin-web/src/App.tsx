@@ -27,6 +27,8 @@ import AmAlerts from './screens/am/AmAlerts';
 import AmTasks from './screens/am/AmTasks';
 import AmProfile from './screens/am/AmProfile';
 import RiderApplications from './screens/RiderApplications';
+import RiderPayoutAccounts from './screens/RiderPayoutAccounts';
+import ShopBankAccounts from './screens/ShopBankAccounts';
 import DriverAssignment from './screens/DriverAssignment';
 import RiderReview from './screens/RiderReview';
 import Attendance from './screens/Attendance';
@@ -61,9 +63,11 @@ export default function App() {
               <Route path="/coupons" element={<Coupons />} />
               {import.meta.env.DEV && <Route path="/dev/messages" element={<DevMessages />} />}
               <Route path="/documents" element={<Documents />} />
+              <Route path="/bank-accounts" element={<ShopBankAccounts />} />
               <Route path="/stores/:storeId" element={<StoreReview />} />
               <Route path="/dispatch" element={<DriverAssignment />} />
               <Route path="/riders" element={<RiderApplications />} />
+              <Route path="/riders/payout-accounts" element={<RiderPayoutAccounts />} />
               <Route path="/riders/:id" element={<RiderReview />} />
               <Route path="/attendance" element={<Attendance />} />
               <Route path="/vehicles" element={<Fleet />} />

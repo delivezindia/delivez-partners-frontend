@@ -9,13 +9,13 @@ import type { Vertical } from '../lib/types';
 import { VerticalIcon } from './VerticalIcon';
 
 /** Orders in progress — one tap to track. */
-export function LiveOrders({ className = '' }: { className?: string }) {
+export function LiveOrders({ className = '', columns = false }: { className?: string; columns?: boolean }) {
   const { t } = useI18n();
   const { data } = useOrders();
   const live = (data?.orders ?? []).filter((o) => o.active).slice(0, 2);
   if (!live.length) return null;
   return (
-    <section aria-label={t('lc.dash.live')} className={`relative z-10 space-y-3 ${className}`}>
+    <section aria-label={t('lc.dash.live')} className={`relative z-10 ${columns && live.length > 1 ? 'grid grid-cols-2 gap-4' : 'space-y-3'} ${className}`}>
       {live.map((o) => (
         <LiveOrderCard key={o.id} o={o} />
       ))}
@@ -49,7 +49,7 @@ function LiveOrderCard({ o }: { o: CustomerOrder }) {
 
 /** One tap rebuilds the last order from the shop's menu today and opens checkout. `vertical` keeps to one kind of shop. */
 /** Shops you had delivered from: of one kind (`vertical`), or only some shops (`storeIds`). */
-export function OrderAgain({ vertical, storeIds }: { vertical?: Vertical; storeIds?: string[] }) {
+export function OrderAgain({ vertical, storeIds, stacked = false }: { vertical?: Vertical; storeIds?: string[]; stacked?: boolean }) {
   const { t } = useI18n();
   const { data } = useOrders();
   const reorder = useReorder();
@@ -59,6 +59,42 @@ export function OrderAgain({ vertical, storeIds }: { vertical?: Vertical; storeI
     return [...seen.values()].slice(0, 8);
   }, [data, vertical, storeIds]);
   if (!shops.length) return null;
+  // Desktop side panel: one shop a row, the button at the end.
+  if (stacked)
+    return (
+      <section className="rounded-3xl bg-white p-5 ring-1 ring-line" aria-label={t('lc.dash.again')} data-order-again-list>
+        <h2 className="mb-3 flex items-center gap-2 text-lg font-extrabold">
+          <RotateCcw className="h-5 w-5 text-dz-red" aria-hidden /> {t('lc.dash.again')}
+        </h2>
+        <ul className="space-y-1">
+          {shops.slice(0, 5).map((o) => (
+            <li key={o.store.id}>
+              <div className="flex items-center gap-3 rounded-2xl p-2 transition hover:bg-soft">
+                <Link to={`/s/${o.store.slug ?? o.store.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+                  <VerticalIcon v={o.store.vertical} size="md" />
+                  <span className="min-w-0">
+                    <b className="block truncate text-sm">{o.store.name}</b>
+                    <span className="block truncate text-xs text-ink-2">{o.items.map((i) => `${i.qty} × ${i.name}`).join(', ')}</span>
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void reorder.run(o)}
+                  disabled={!!reorder.busy}
+                  data-reorder={o.id}
+                  aria-label={`${t('lc.ro.cta')}: ${o.store.name}`}
+                  title={t('lc.ro.cta')}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black text-dz-yellow transition hover:scale-105 disabled:opacity-60"
+                >
+                  <RotateCcw className={`h-4 w-4 ${reorder.busy === o.id ? 'animate-spin' : ''}`} aria-hidden />
+                </button>
+              </div>
+              {reorder.failed === o.id && <p className="px-2 pb-1 text-xs font-semibold text-dz-red">{t('lc.ro.fail')}</p>}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
   return (
     <section className="mt-8" aria-label={t('lc.dash.again')}>
       <h2 className="mb-3 flex items-center gap-2 text-lg font-extrabold">

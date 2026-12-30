@@ -6,6 +6,7 @@ import { CAN, can, type AdminRole, type StoreReview as Review, type StoreStatus 
 import { DocReview } from '../components/DocReview';
 import { Button, Card, ErrorBox, fmtDate, inputCls, Modal, StatusChip, Switch } from '../components/ui';
 import { useMe } from './Layout';
+import { CheckBankModal } from './ShopBankAccounts';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const rupees = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
@@ -42,6 +43,7 @@ export default function StoreReview() {
   const [pending, setPending] = useState<Action | null>(null);
   const [reason, setReason] = useState('');
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const [bankOpen, setBankOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const sendNotice = useMutation({
     mutationFn: () => api(`/admin/stores/${storeId}/notices`, { method: 'POST', body: { message: notice.trim() } }),
@@ -214,11 +216,23 @@ export default function StoreReview() {
                       ['Account', o!.bank.accountNumberLast4 ? `${o!.bank.bankName ?? ''} ••••${o!.bank.accountNumberLast4} · ${o!.bank.ifsc}` : (o!.bank.upiId ?? '—')],
                       ['Status', o!.bank.verificationStatus.replace(/_/g, ' ').toLowerCase()],
                       ['Name match', o!.bank.nameMatchScore != null ? `${Math.round(o!.bank.nameMatchScore * 100)}%` : '—'],
+                      ...(o!.bank.reviewNote ? ([['Finance note', o!.bank.reviewNote]] as [string, string][]) : []),
                     ]}
                   />
                 ) : (
                   <p className="text-ink-3">No bank account yet.</p>
                 )}
+                {o!.bank?.verificationStatus === 'PENNY_DROP_PENDING' && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <p className="text-xs text-ink-3">The name did not match well enough. Check it against the bank proof before the shop is paid.</p>
+                    {can(role, CAN.verifyBank) && (
+                      <Button variant="outline" onClick={() => setBankOpen(true)} data-store-check-bank>
+                        Check account
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {bankOpen && <CheckBankModal storeId={storeId} label={data.store.name} onClose={() => setBankOpen(false)} />}
               </Card>
 
               {o!.pathologist && (

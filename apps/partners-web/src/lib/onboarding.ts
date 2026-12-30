@@ -121,6 +121,8 @@ export interface OnboardingView {
     bankName: string | null;
     upiId: string | null;
     verificationStatus: 'UNVERIFIED' | 'PENNY_DROP_PENDING' | 'VERIFIED' | 'FAILED';
+    /** Set when finance checked the account and sent it back. */
+    reviewNote?: string | null;
     nameMatchScore: number | null;
   } | null;
   pharmacist: {

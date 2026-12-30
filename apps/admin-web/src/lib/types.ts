@@ -39,6 +39,8 @@ export const CAN = {
   orderOps: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'SUPPORT', Z, S, D, A, P] as AdminRole[],
   /** Review, approve and suspend riders (mirrors MANAGE_RIDERS on the API). */
   riders: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'COMPLIANCE', Z, S, D] as AdminRole[],
+  /** Check shop bank accounts whose name did not match (mirrors VERIFY_BANK on the API). */
+  verifyBank: ['FOUNDER', 'HEAD_OF_OPS', 'FINANCE'] as AdminRole[],
   /** Assign / change / remove drivers (mirrors DISPATCH on the API). */
   dispatch: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'DISPATCHER', Z, S, D, A, P] as AdminRole[],
 };
@@ -137,7 +139,7 @@ export interface StoreReview {
       readinessScore: number;
     };
     partnerAccount: { legalName: string; partnerType: string; gstin: string | null };
-    bank: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; nameMatchScore: number | null } | null;
+    bank: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; nameMatchScore: number | null; reviewNote?: string | null } | null;
     pharmacist: { name: string; registrationNo: string; stateCouncil: string; shifts: { dayOfWeek: number; startsAt: string; endsAt: string }[] } | null;
     pathologist?: { name: string; qualification: string; registrationNo: string; stateCouncil: string } | null;
     catalog: { count: number; products: { id: string; name: string; price: number; isVeg: boolean | null; prescriptionRequired: boolean; drugSchedule: string; category: { name: string } | null; inventory: { stockQty: number } | null }[] };
