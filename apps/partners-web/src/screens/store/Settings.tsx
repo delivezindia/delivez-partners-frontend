@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth-store';
-import { errorMessageOf, fieldErrorsOf, rupees, type OnboardingView } from '../../lib/onboarding';
+import { errorMessageOf, fieldErrorsOf, rupees, uploadDocument, type OnboardingView } from '../../lib/onboarding';
 import type { PartnerRole } from '../../lib/types';
 import { Card, Chips, CuisinePicker, Field, Stepper, TextArea, TextInput, Toggle } from '../../components/form';
 import { DocumentUpload } from '../../components/DocumentUpload';
@@ -388,10 +388,96 @@ function DocumentsSection() {
   );
 }
 
+/** A shop whose account is not verified yet enters one here (after go-live a verified account changes only through support). */
+function NewBankAccount({ storeId, holder, onDone }: { storeId: string; holder: string; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ accountHolderName: holder, accountNumber: '', confirmAccountNumber: '', ifsc: '', bankName: '' });
+  const [proof, setProof] = useState<File | null>(null);
+  const [branch, setBranch] = useState<{ bank: string; branch: string | null; city: string | null } | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  // Show the bank and branch for a complete IFSC, and fill the bank name from it.
+  useEffect(() => {
+    const code = form.ifsc.trim().toUpperCase();
+    setBranch(null);
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) return;
+    let live = true;
+    api<{ bank: string; branch: string | null; city: string | null }>(`/partners/stores/${storeId}/ifsc/${code}`)
+      .then((b) => {
+        if (!live) return;
+        setBranch(b);
+        setForm((f) => (f.bankName ? f : { ...f, bankName: b.bank }));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [form.ifsc, storeId]);
+
+  async function save() {
+    setErrors({});
+    setError('');
+    if (form.accountNumber !== form.confirmAccountNumber) return setErrors({ confirmAccountNumber: 'The account numbers do not match' });
+    setBusy(true);
+    try {
+      const r = await api<{ verificationStatus: string }>(`/partners/stores/${storeId}/bank-account`, { method: 'PUT', body: { ...form, ifsc: form.ifsc.trim().toUpperCase() } });
+      // The cancelled cheque or passbook is what finance checks when the name does not match.
+      if (proof) await uploadDocument(storeId, proof, { type: 'BANK_PROOF' }).catch(() => toast.error('The account is saved, but the bank proof did not upload. Add it under Documents.'));
+      toast.success(r.verificationStatus === 'VERIFIED' ? 'Account verified. Payouts go to this account.' : 'Account saved. Our finance team will check it against your bank proof.');
+      void qc.invalidateQueries({ queryKey: ['bank', storeId] });
+      void qc.invalidateQueries({ queryKey: ['documents', storeId] });
+      onDone();
+    } catch (e) {
+      setErrors(fieldErrorsOf(e));
+      setError(errorMessageOf(e) ?? 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 rounded-[12px] border-[1.5px] border-line p-4" data-new-bank-form>
+      <Field label="Name on the account" error={errors.accountHolderName}>
+        <TextInput value={form.accountHolderName} onChange={set('accountHolderName')} autoComplete="off" />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Account number" error={errors.accountNumber}>
+          <TextInput value={form.accountNumber} onChange={set('accountNumber')} inputMode="numeric" autoComplete="off" data-bank-number />
+        </Field>
+        <Field label="Account number again" error={errors.confirmAccountNumber}>
+          <TextInput value={form.confirmAccountNumber} onChange={set('confirmAccountNumber')} inputMode="numeric" autoComplete="off" onPaste={(e) => e.preventDefault()} data-bank-confirm />
+        </Field>
+        <Field label="IFSC" hint={branch ? `${branch.bank}${branch.branch ? ` · ${branch.branch}` : ''}${branch.city ? `, ${branch.city}` : ''}` : undefined} error={errors.ifsc}>
+          <TextInput value={form.ifsc} onChange={set('ifsc')} className="uppercase" autoComplete="off" data-bank-ifsc />
+        </Field>
+        <Field label="Bank name" error={errors.bankName}>
+          <TextInput value={form.bankName} onChange={set('bankName')} />
+        </Field>
+      </div>
+      <Field label="Cancelled cheque or passbook page" hint="Needed if the name on the account is not your business or your own name">
+        <input type="file" accept="image/*,application/pdf" onChange={(e) => setProof(e.target.files?.[0] ?? null)} className="text-sm" data-bank-proof />
+      </Field>
+      {error && <ErrorText>{error}</ErrorText>}
+      <div className="flex gap-2">
+        <Button onClick={() => void save()} disabled={busy || !form.accountHolderName.trim() || !form.accountNumber || !form.ifsc} data-bank-save>
+          {busy ? 'Checking…' : 'Save and verify'}
+        </Button>
+        <Button variant="ghost" onClick={onDone} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const BANK_LABEL: Record<string, string> = { VERIFIED: 'verified', PENNY_DROP_PENDING: 'being checked', FAILED: 'not accepted', UNVERIFIED: 'not verified' };
 
 function BankSection() {
-  const { storeId } = useStoreContext();
+  const { storeId, role } = useStoreContext();
+  const [entering, setEntering] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ['bank', storeId],
     queryFn: () => api<{ settlementCycle: string; commissionPct: number; account: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; reviewNote?: string | null } | null }>(`/partners/stores/${storeId}/bank-account`),
@@ -420,7 +506,17 @@ function BankSection() {
         ) : (
           <p className="text-ink-3">No payout account yet.</p>
         )}
-        <p className="mt-4 text-sm text-ink-2">To change your payout account, contact partner support. For your safety, a change needs OTP re-verification and holds settlements for 48 hours.</p>
+        {data.account?.verificationStatus === 'VERIFIED' ? (
+          <p className="mt-4 text-sm text-ink-2">To change your payout account, contact partner support. For your safety, a change needs OTP re-verification and holds settlements for 48 hours.</p>
+        ) : role !== 'OWNER' ? (
+          <p className="mt-4 text-sm text-ink-2">Only the store owner can enter the payout account.</p>
+        ) : entering ? (
+          <NewBankAccount storeId={storeId} holder={data.account?.accountHolderName ?? ''} onDone={() => setEntering(false)} />
+        ) : (
+          <Button variant={data.account?.verificationStatus === 'FAILED' ? 'primary' : 'ghost'} className="mt-4" onClick={() => setEntering(true)} data-new-bank>
+            {data.account ? 'Enter a different account' : 'Add your payout account'}
+          </Button>
+        )}
       </Card>
       <PayoutsCard />
       <Card title="Commercials">
