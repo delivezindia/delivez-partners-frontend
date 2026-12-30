@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { Button, Card, Empty, ErrorBox, fmtDate, inputCls, Modal, PageHead } from '../components/ui';
+import { CAN, can } from '../lib/types';
+import { useMe } from './Layout';
 
 type Tab = 'PENDING' | 'VERIFIED' | 'FAILED';
 type BankStatus = 'PENNY_DROP_PENDING' | 'VERIFIED' | 'FAILED' | 'UNVERIFIED';
@@ -48,7 +50,101 @@ const pct = (n: number | null) => (n == null ? '—' : `${Math.round(n * 100)}%`
  * waits here: finance compares it with the shop's bank proof and verifies it (Delivez Vault then pays the shop into
  * it) or sends it back with a note the owner sees.
  */
+interface Change {
+  id: string;
+  accountHolderName: string;
+  accountNumberLast4: string | null;
+  ifsc: string | null;
+  bankName: string | null;
+  activatesAt: string;
+  createdAt: string;
+  legalName: string;
+  current: { accountNumberLast4: string | null; ifsc: string | null } | null;
+  stores: { id: string; name: string; status: string }[];
+}
+
 export default function ShopBankAccounts() {
+  const { data: me } = useMe();
+  if (me && !can(me.role, CAN.verifyBank)) return <ChangesOnly />;
+  return <AccountsAndChanges />;
+}
+
+/** Support: only the waiting changes (they stop one when the owner says it was not them). */
+function ChangesOnly() {
+  return (
+    <div className="space-y-5">
+      <PageHead title="Shop bank accounts" sub="Changes of payout accounts waiting for their 48 hours. Stop one if the owner says they did not ask for it." />
+      <WaitingChanges />
+    </div>
+  );
+}
+
+/** Verified accounts a shop is changing: OTP-confirmed, they take effect 48 hours after the request. */
+function WaitingChanges() {
+  const [stop, setStop] = useState<Change | null>(null);
+  const { data, error } = useQuery({ queryKey: ['shop-bank-changes'], queryFn: () => api<{ changes: Change[] }>('/admin/shop-bank-changes'), refetchInterval: 60_000 });
+  if (error) return <ErrorBox error={(error as Error).message} />;
+  if (!data) return null;
+  return (
+    <Card title={`Changes waiting (${data.changes.length})`}>
+      {!data.changes.length ? (
+        <p className="text-sm text-ink-3">No shop is changing its payout account.</p>
+      ) : (
+        <div className="divide-y divide-line">
+          {data.changes.map((c) => (
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-bank-change-row={c.stores[0]?.name}>
+              <div className="text-sm">
+                <b>{c.stores[0]?.name ?? c.legalName}</b>
+                <div className="text-ink-2">
+                  ••••{c.current?.accountNumberLast4 ?? '—'} → <b className="font-mono">••••{c.accountNumberLast4}</b> {c.ifsc}
+                  {c.bankName ? ` · ${c.bankName}` : ''} · {c.accountHolderName}
+                </div>
+                <div className="text-xs text-ink-3">
+                  Asked {fmtDate(c.createdAt)} · takes effect {fmtDate(c.activatesAt)}
+                </div>
+              </div>
+              {c.stores[0] && (
+                <Button variant="outline" onClick={() => setStop(c)} data-stop-bank-change={c.stores[0].name}>
+                  Stop this change
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {stop && <StopChangeModal change={stop} onClose={() => setStop(null)} />}
+    </Card>
+  );
+}
+
+function StopChangeModal({ change, onClose }: { change: Change; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState('');
+  const go = useMutation({
+    mutationFn: () => api(`/admin/stores/${change.stores[0].id}/bank-account/cancel-change`, { method: 'POST', body: { reason: reason.trim() } }),
+    onSuccess: () => (void qc.invalidateQueries({ queryKey: ['shop-bank-changes'] }), onClose()),
+  });
+  return (
+    <Modal title={`Stop the change for ${change.stores[0].name}`} onClose={onClose}>
+      <p className="mb-4 text-sm text-ink-2">Payouts stay with the current account ••••{change.current?.accountNumberLast4}. The owner is told by SMS and WhatsApp.</p>
+      <ErrorBox error={go.error ? (go.error as Error).message : null} />
+      <label className="block text-sm font-bold">
+        Why
+        <input className={`${inputCls} mt-1 font-normal`} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Owner called: they did not ask for this" data-stop-reason />
+      </label>
+      <div className="mt-4 flex gap-2">
+        <Button onClick={() => go.mutate()} disabled={go.isPending || reason.trim().length < 5} data-stop-go>
+          Stop the change
+        </Button>
+        <Button variant="outline" onClick={onClose} disabled={go.isPending}>
+          Back
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function AccountsAndChanges() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('status') ?? 'PENDING') as Tab | '';
   const [open, setOpen] = useState<{ storeId: string; label: string } | null>(null);
@@ -139,6 +235,7 @@ export default function ShopBankAccounts() {
         </Card>
       )}
       {open && <CheckBankModal storeId={open.storeId} label={open.label} onClose={() => setOpen(null)} />}
+      <WaitingChanges />
     </div>
   );
 }

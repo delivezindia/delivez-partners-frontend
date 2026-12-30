@@ -22,7 +22,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean; roles?:
   { to: '/reports', label: 'Reports', icon: BarChart3 },
   { to: '/coupons', label: 'Coupons', icon: BadgePercent, roles: CAN.couponsView },
   { to: '/documents', label: 'Documents', icon: FileCheck2 },
-  { to: '/bank-accounts', label: 'Shop bank accounts', icon: Landmark, roles: CAN.verifyBank },
+  { to: '/bank-accounts', label: 'Shop bank accounts', icon: Landmark, roles: CAN.cancelBankChange },
   { to: '/team', label: 'Team', icon: Users, roles: CAN.team },
   { to: '/map', label: 'Map & areas', icon: MapPinned },
   { to: '/permissions', label: 'Roles', icon: KeyRound },

@@ -388,34 +388,42 @@ function DocumentsSection() {
   );
 }
 
-/** A shop whose account is not verified yet enters one here (after go-live a verified account changes only through support). */
-function NewBankAccount({ storeId, holder, onDone }: { storeId: string; holder: string; onDone: () => void }) {
-  const qc = useQueryClient();
-  const [form, setForm] = useState({ accountHolderName: holder, accountNumber: '', confirmAccountNumber: '', ifsc: '', bankName: '' });
-  const [proof, setProof] = useState<File | null>(null);
-  const [branch, setBranch] = useState<{ bank: string; branch: string | null; city: string | null } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
-
-  // Show the bank and branch for a complete IFSC, and fill the bank name from it.
+type Branch = { bank: string; branch: string | null; city: string | null };
+/** The bank and branch of a complete IFSC (null while it is incomplete or unknown). */
+function useBranch(storeId: string, ifsc: string, onFound?: (b: Branch) => void) {
+  const [branch, setBranch] = useState<Branch | null>(null);
   useEffect(() => {
-    const code = form.ifsc.trim().toUpperCase();
+    const code = ifsc.trim().toUpperCase();
     setBranch(null);
     if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(code)) return;
     let live = true;
-    api<{ bank: string; branch: string | null; city: string | null }>(`/partners/stores/${storeId}/ifsc/${code}`)
+    api<Branch>(`/partners/stores/${storeId}/ifsc/${code}`)
       .then((b) => {
         if (!live) return;
         setBranch(b);
-        setForm((f) => (f.bankName ? f : { ...f, bankName: b.bank }));
+        onFound?.(b);
       })
       .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [form.ifsc, storeId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ifsc, storeId]);
+  return branch;
+}
+const branchText = (b: Branch | null) => (b ? `${b.bank}${b.branch ? ` · ${b.branch}` : ''}${b.city ? `, ${b.city}` : ''}` : undefined);
+
+/** A shop whose account is not verified yet enters one here (after go-live a verified account changes only through support). */
+function NewBankAccount({ storeId, holder, onDone }: { storeId: string; holder: string; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ accountHolderName: holder, accountNumber: '', confirmAccountNumber: '', ifsc: '', bankName: '' });
+  const [proof, setProof] = useState<File | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  // Show the bank and branch for a complete IFSC, and fill the bank name from it.
+  const branch = useBranch(storeId, form.ifsc, (b) => setForm((f) => (f.bankName ? f : { ...f, bankName: b.bank })));
 
   async function save() {
     setErrors({});
@@ -450,7 +458,7 @@ function NewBankAccount({ storeId, holder, onDone }: { storeId: string; holder: 
         <Field label="Account number again" error={errors.confirmAccountNumber}>
           <TextInput value={form.confirmAccountNumber} onChange={set('confirmAccountNumber')} inputMode="numeric" autoComplete="off" onPaste={(e) => e.preventDefault()} data-bank-confirm />
         </Field>
-        <Field label="IFSC" hint={branch ? `${branch.bank}${branch.branch ? ` · ${branch.branch}` : ''}${branch.city ? `, ${branch.city}` : ''}` : undefined} error={errors.ifsc}>
+        <Field label="IFSC" hint={branchText(branch)} error={errors.ifsc}>
           <TextInput value={form.ifsc} onChange={set('ifsc')} className="uppercase" autoComplete="off" data-bank-ifsc />
         </Field>
         <Field label="Bank name" error={errors.bankName}>
@@ -473,14 +481,112 @@ function NewBankAccount({ storeId, holder, onDone }: { storeId: string; holder: 
   );
 }
 
+type PendingChange = { id: string; accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; activatesAt: string; createdAt: string };
+const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+/** Changing a verified account: the new account, then a code sent to the owner's phone. It takes effect 48 hours later. */
+function ChangeBankAccount({ storeId, holder, onDone }: { storeId: string; holder: string; onDone: () => void }) {
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ accountHolderName: holder, accountNumber: '', confirmAccountNumber: '', ifsc: '', bankName: '' });
+  const [otp, setOtp] = useState<{ requestId: string; phoneLast4: string; devCode?: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const branch = useBranch(storeId, form.ifsc, (b) => setForm((f) => (f.bankName ? f : { ...f, bankName: b.bank })));
+  const ready = form.accountHolderName.trim() && /^\d{9,18}$/.test(form.accountNumber) && form.accountNumber === form.confirmAccountNumber && !!branch;
+
+  async function sendCode() {
+    setError('');
+    setErrors({});
+    if (form.accountNumber !== form.confirmAccountNumber) return setErrors({ confirmAccountNumber: 'The account numbers do not match' });
+    setBusy(true);
+    try {
+      setOtp(await api<{ requestId: string; phoneLast4: string; devCode?: string }>(`/partners/stores/${storeId}/bank-account/change/otp`, { method: 'POST' }));
+    } catch (e) {
+      setError(errorMessageOf(e) ?? 'Could not send the code');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    setError('');
+    setErrors({});
+    setBusy(true);
+    try {
+      await api(`/partners/stores/${storeId}/bank-account/change`, { method: 'POST', body: { ...form, ifsc: form.ifsc.trim().toUpperCase(), otpRequestId: otp!.requestId, otp: code.trim() } });
+      toast.success('Change requested. It takes effect in 48 hours.');
+      void qc.invalidateQueries({ queryKey: ['bank', storeId] });
+      onDone();
+    } catch (e) {
+      setErrors(fieldErrorsOf(e));
+      setError(errorMessageOf(e) ?? 'Could not change the account');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-3 rounded-[12px] border-[1.5px] border-line p-4" data-change-bank-form>
+      <p className="text-sm font-bold">New payout account</p>
+      <Field label="Name on the account" hint="Your business name or your own name" error={errors.accountHolderName}>
+        <TextInput value={form.accountHolderName} onChange={set('accountHolderName')} disabled={!!otp} autoComplete="off" />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Account number" error={errors.accountNumber}>
+          <TextInput value={form.accountNumber} onChange={set('accountNumber')} disabled={!!otp} inputMode="numeric" autoComplete="off" data-chg-number />
+        </Field>
+        <Field label="Account number again" error={errors.confirmAccountNumber}>
+          <TextInput value={form.confirmAccountNumber} onChange={set('confirmAccountNumber')} disabled={!!otp} inputMode="numeric" autoComplete="off" onPaste={(e) => e.preventDefault()} data-chg-confirm />
+        </Field>
+        <Field label="IFSC" hint={branchText(branch)} error={errors.ifsc}>
+          <TextInput value={form.ifsc} onChange={set('ifsc')} disabled={!!otp} className="uppercase" autoComplete="off" data-chg-ifsc />
+        </Field>
+        <Field label="Bank name" error={errors.bankName}>
+          <TextInput value={form.bankName} onChange={set('bankName')} disabled={!!otp} />
+        </Field>
+      </div>
+      {otp ? (
+        <Field label={`Code sent to your phone ending ${otp.phoneLast4}`} hint={otp.devCode ? `Test code: ${otp.devCode}` : undefined} error={errors.otp}>
+          <TextInput value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={6} autoComplete="one-time-code" className="w-40" data-chg-otp />
+        </Field>
+      ) : null}
+      {error && <ErrorText>{error}</ErrorText>}
+      <div className="flex flex-wrap gap-2">
+        {otp ? (
+          <Button onClick={() => void confirm()} disabled={busy || code.trim().length !== 6} data-chg-confirm-go>
+            {busy ? 'Checking…' : 'Confirm change'}
+          </Button>
+        ) : (
+          <Button onClick={() => void sendCode()} disabled={busy || !ready} data-chg-send>
+            {busy ? 'Sending…' : 'Send code to my phone'}
+          </Button>
+        )}
+        <Button variant="ghost" onClick={onDone} disabled={busy}>
+          Cancel
+        </Button>
+      </div>
+      <p className="text-xs text-ink-3">The new account must be in your business name or your own. It takes effect 48 hours after you confirm; payouts keep going to your current account until then.</p>
+    </div>
+  );
+}
+
 const BANK_LABEL: Record<string, string> = { VERIFIED: 'verified', PENNY_DROP_PENDING: 'being checked', FAILED: 'not accepted', UNVERIFIED: 'not verified' };
 
 function BankSection() {
   const { storeId, role } = useStoreContext();
   const [entering, setEntering] = useState(false);
+  const qc = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => api(`/partners/stores/${storeId}/bank-account/change`, { method: 'DELETE' }),
+    onSuccess: () => (toast.success('Change cancelled. Payouts stay with your current account.'), void qc.invalidateQueries({ queryKey: ['bank', storeId] })),
+    onError: (e) => toast.error(errorMessageOf(e) ?? 'Could not cancel'),
+  });
   const { data, isLoading, error } = useQuery({
     queryKey: ['bank', storeId],
-    queryFn: () => api<{ settlementCycle: string; commissionPct: number; account: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; reviewNote?: string | null } | null }>(`/partners/stores/${storeId}/bank-account`),
+    queryFn: () => api<{ settlementCycle: string; commissionPct: number; pendingChange: PendingChange | null; account: { accountHolderName: string; accountNumberLast4: string | null; ifsc: string | null; bankName: string | null; upiId: string | null; verificationStatus: string; reviewNote?: string | null } | null }>(`/partners/stores/${storeId}/bank-account`),
   });
   if (isLoading) return <p className="text-ink-3">Loading…</p>;
   if (error || !data) return <ErrorText>{errorMessageOf(error)}</ErrorText>;
@@ -506,8 +612,32 @@ function BankSection() {
         ) : (
           <p className="text-ink-3">No payout account yet.</p>
         )}
+        {data.pendingChange && (
+          <div className="mt-4 rounded-[12px] border-[1.5px] border-dz-yellow-strong bg-dz-yellow-soft p-4" data-bank-change-waiting>
+            <p className="font-extrabold">
+              Changing to {data.pendingChange.bankName ?? 'account'} ••••{data.pendingChange.accountNumberLast4} on {fmtWhen(data.pendingChange.activatesAt)}
+            </p>
+            <p className="mt-1 text-sm text-ink-2">Payouts go to your current account until then. If you did not ask for this, cancel it now and call partner support.</p>
+            {role === 'OWNER' && (
+              <Button variant="ghost" className="mt-3 min-h-10" onClick={() => cancel.mutate()} disabled={cancel.isPending} data-cancel-bank-change>
+                Cancel this change
+              </Button>
+            )}
+          </div>
+        )}
         {data.account?.verificationStatus === 'VERIFIED' ? (
-          <p className="mt-4 text-sm text-ink-2">To change your payout account, contact partner support. For your safety, a change needs OTP re-verification and holds settlements for 48 hours.</p>
+          data.pendingChange ? null : role !== 'OWNER' ? (
+            <p className="mt-4 text-sm text-ink-2">Only the store owner can change the payout account.</p>
+          ) : entering ? (
+            <ChangeBankAccount storeId={storeId} holder={data.account.accountHolderName} onDone={() => setEntering(false)} />
+          ) : (
+            <div className="mt-4">
+              <Button variant="ghost" onClick={() => setEntering(true)} data-change-bank>
+                Change payout account
+              </Button>
+              <p className="mt-2 text-xs text-ink-3">For your safety, a change is confirmed with a code sent to your phone and takes effect 48 hours later.</p>
+            </div>
+          )
         ) : role !== 'OWNER' ? (
           <p className="mt-4 text-sm text-ink-2">Only the store owner can enter the payout account.</p>
         ) : entering ? (

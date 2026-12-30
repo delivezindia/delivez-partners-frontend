@@ -41,6 +41,8 @@ export const CAN = {
   riders: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'COMPLIANCE', Z, S, D] as AdminRole[],
   /** Check shop bank accounts whose name did not match (mirrors VERIFY_BANK on the API). */
   verifyBank: ['FOUNDER', 'HEAD_OF_OPS', 'FINANCE'] as AdminRole[],
+  /** Stop a shop's waiting change of payout account (mirrors CANCEL_BANK_CHANGE on the API). */
+  cancelBankChange: ['FOUNDER', 'HEAD_OF_OPS', 'FINANCE', 'SUPPORT'] as AdminRole[],
   /** Assign / change / remove drivers (mirrors DISPATCH on the API). */
   dispatch: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'DISPATCHER', Z, S, D, A, P] as AdminRole[],
 };
