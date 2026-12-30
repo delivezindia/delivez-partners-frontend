@@ -8,4 +8,4 @@ export const API_URL: string = (import.meta.env.VITE_API_URL ?? '').replace(/\/+
 export const apiUrl = (path: string) => `${API_URL}${path}`;
 
 /** The partner site (shop owners sign up there). Override with VITE_PARTNERS_URL. */
-export const PARTNERS_URL: string = import.meta.env.VITE_PARTNERS_URL || 'https://partners.delivez.com';
+export const PARTNERS_URL: string = import.meta.env.VITE_PARTNERS_URL || 'https://partner.delivez.com';
