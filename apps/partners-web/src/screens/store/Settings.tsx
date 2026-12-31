@@ -648,6 +648,7 @@ function BankSection() {
           </Button>
         )}
       </Card>
+      <NextPayoutCard />
       <PayoutsCard />
       <Card title="Commercials">
         <dl className="grid grid-cols-[160px_1fr] gap-y-2 text-sm">
@@ -667,6 +668,96 @@ type Payout = { id: string; periodStart: string; periodEnd: string; grossSales: 
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 const signed = (paise: number) => (paise < 0 ? `− ${rupees(-paise)}` : paise > 0 ? `+ ${rupees(paise)}` : rupees(0));
+
+type NextPayout =
+  | { state: 'OFF' | 'SETTING_UP' | 'UNAVAILABLE' }
+  | {
+      state: 'PAYING' | 'BANK_CHANGE' | 'DUE' | 'WAITING' | 'NONE';
+      asOf: string;
+      cycleDays: number;
+      paying: { amount: number; approved: boolean } | null;
+      due: { amount: number; orders: number; sales: number; fees: number; refunds: number; adjustments: number; reserveHeld: number; reserveReleased: number };
+      notYetDue: { online: number; from: string | null; cash: number };
+      onHold: number;
+      reserve: { held: number; nextReleaseOn: string | null };
+    };
+
+const NEXT_HEADLINE: Record<string, string> = {
+  PAYING: 'Payment on its way',
+  DUE: 'Ready for your next payout',
+  BANK_CHANGE: 'Waiting for your new account to be approved',
+  WAITING: 'Coming up, not due yet',
+  NONE: 'Nothing owed right now',
+};
+
+/** What the shop is owed but not yet paid, live from finance (Delivez Vault): being paid, ready, or not yet due. */
+function NextPayoutCard() {
+  const { storeId } = useStoreContext();
+  const { data, isLoading } = useQuery({
+    queryKey: ['payouts-next', storeId],
+    queryFn: () => api<NextPayout>(`/partners/stores/${storeId}/payouts/next`),
+    staleTime: 60_000,
+  });
+  if (isLoading || !data || data.state === 'OFF') return null;
+  if (data.state === 'SETTING_UP' || data.state === 'UNAVAILABLE')
+    return (
+      <Card title="Next payout">
+        <p className="text-sm text-ink-3" data-next-payout={data.state}>
+          {data.state === 'SETTING_UP'
+            ? 'Our finance team is setting up your payouts. Your sales are counted from your first order and paid once this is done.'
+            : 'We could not load your next payout just now. Please try again in a few minutes.'}
+        </p>
+      </Card>
+    );
+  if (!('due' in data)) return null;
+  const d = data.due;
+  const cycle = data.cycleDays <= 1 ? 'the next day' : `${data.cycleDays} days after the order`;
+  const big = data.paying ? data.paying.amount : data.state === 'WAITING' ? data.notYetDue.online + data.notYetDue.cash : d.amount;
+  return (
+    <Card title="Next payout">
+      <div data-next-payout={data.state}>
+        <p className="text-xs font-bold uppercase tracking-wide text-ink-3">{NEXT_HEADLINE[data.state]}</p>
+        <p className="mt-1 text-4xl font-black">{rupees(Math.max(big, 0))}</p>
+        {data.paying && (
+          <p className="mt-1 text-sm text-ink-2">
+            {data.paying.approved ? 'Approved by finance and being sent to your bank account.' : 'Finance is approving this payment.'} It usually reaches your bank within 1–2 working days.
+          </p>
+        )}
+        {data.state === 'DUE' && <p className="mt-1 text-sm text-ink-2">From {d.orders} order{d.orders === 1 ? '' : 's'} and charges up to today. It goes out in the next payment finance makes.</p>}
+        {data.state === 'BANK_CHANGE' && <p className="mt-1 text-sm text-ink-2">This is paid as soon as finance approves your new payout account.</p>}
+        {(data.state === 'DUE' || data.state === 'BANK_CHANGE') && (
+          <dl className="mt-4 grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
+            <dt className="text-ink-3">Sales</dt>
+            <dd className="text-right">{rupees(d.sales)}</dd>
+            <dt className="text-ink-3">Commission and fees</dt>
+            <dd className="text-right">{d.fees ? `− ${rupees(d.fees)}` : rupees(0)}</dd>
+            {d.refunds !== 0 && (<><dt className="text-ink-3">Refunds</dt><dd className="text-right">− {rupees(d.refunds)}</dd></>)}
+            {d.adjustments !== 0 && (<><dt className="text-ink-3">Adjustments</dt><dd className="text-right">{signed(d.adjustments)}</dd></>)}
+            {d.reserveHeld !== 0 && (<><dt className="text-ink-3">Held back for refunds</dt><dd className="text-right">− {rupees(d.reserveHeld)}</dd></>)}
+            {d.reserveReleased !== 0 && (<><dt className="text-ink-3">Held earlier, now released</dt><dd className="text-right">+ {rupees(d.reserveReleased)}</dd></>)}
+            <dt className="border-t border-line pt-1 font-bold">To be paid</dt>
+            <dd className="border-t border-line pt-1 text-right font-extrabold">{rupees(d.amount)}</dd>
+          </dl>
+        )}
+        {d.amount < 0 && !data.paying && <p className="mt-2 text-sm text-ink-2">Charges are more than sales so far ({rupees(-d.amount)}); this comes off your next sales.</p>}
+        <ul className="mt-4 space-y-1 text-sm text-ink-2">
+          {data.notYetDue.online > 0 && (
+            <li>
+              <b>{rupees(data.notYetDue.online)}</b> in online payments is not due yet{data.notYetDue.from ? ` — ready from ${day(data.notYetDue.from)}` : ''} (you are paid {cycle}).
+            </li>
+          )}
+          {data.notYetDue.cash > 0 && <li><b>{rupees(data.notYetDue.cash)}</b> in cash collected by riders is counted once it is banked.</li>}
+          {data.onHold > 0 && <li><b>{rupees(data.onHold)}</b> is on hold while a customer dispute about those orders is open.</li>}
+          {data.reserve.held > 0 && (
+            <li>
+              <b>{rupees(data.reserve.held)}</b> is held back against refunds and chargebacks{data.reserve.nextReleaseOn ? `; the next part is released on ${day(data.reserve.nextReleaseOn)}` : ''}.
+            </li>
+          )}
+        </ul>
+      </div>
+    </Card>
+  );
+}
 
 /** What Delivez has paid into the payout account, as finance (Delivez Vault) recorded each payment. */
 function PayoutsCard() {

@@ -215,7 +215,8 @@ export async function uploadDocument(
   });
 }
 
-export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+/** ₹1,200 for whole rupees, ₹1,058.40 when there are paise (never ₹1,058.4). */
+export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', paise % 100 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 })}`;
 
 /** Field errors from a zod-flattened 400 response. */
 export function fieldErrorsOf(err: unknown): Record<string, string> {
