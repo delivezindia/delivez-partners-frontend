@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
+import { downloadFile } from '../../lib/download';
 import { useAuth } from '../../lib/auth-store';
 import { errorMessageOf, fieldErrorsOf, rupees, uploadDocument, type OnboardingView } from '../../lib/onboarding';
 import type { PartnerRole } from '../../lib/types';
@@ -664,7 +665,7 @@ function BankSection() {
   );
 }
 
-type Payout = { id: string; periodStart: string; periodEnd: string; grossSales: number; commission: number; refunds: number; adjustments: number; netPayable: number; status: string; utr: string | null; paidAt: string | null };
+type Payout = { id: string; periodStart: string; periodEnd: string; grossSales: number; commission: number; refunds: number; adjustments: number; netPayable: number; status: string; utr: string | null; paidAt: string | null; hasStatement?: boolean };
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 const signed = (paise: number) => (paise < 0 ? `− ${rupees(-paise)}` : paise > 0 ? `+ ${rupees(paise)}` : rupees(0));
@@ -759,6 +760,27 @@ function NextPayoutCard() {
   );
 }
 
+/** Downloads one payout's statement (CSV): every payment, fee, refund and reserve line, adding up to what was paid. */
+function StatementLink({ storeId, payout }: { storeId: string; payout: Payout }) {
+  const [busy, setBusy] = useState(false);
+  const get = async () => {
+    setBusy(true);
+    try {
+      const n = await downloadFile(`/partners/stores/${storeId}/payouts/${payout.id}/statement.csv`, `delivez-payout-${(payout.paidAt ?? payout.periodEnd).slice(0, 10)}.csv`, 'The statement could not be downloaded. Please try again.');
+      toast.success(`Statement downloaded: ${n} line${n === 1 ? '' : 's'}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The statement could not be downloaded.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" onClick={get} disabled={busy} className="mt-1 text-xs font-bold text-dz-red underline disabled:opacity-50" data-statement>
+      {busy ? 'Downloading…' : 'Download statement'}
+    </button>
+  );
+}
+
 /** What Delivez has paid into the payout account, as finance (Delivez Vault) recorded each payment. */
 function PayoutsCard() {
   const { storeId } = useStoreContext();
@@ -809,7 +831,8 @@ function PayoutsCard() {
                       {p.status === 'PAID' ? (
                         <>
                           <b className="block">{day(p.paidAt)}</b>
-                          {p.utr && <span className="text-xs text-ink-3">UTR {p.utr}</span>}
+                          {p.utr && <span className="block text-xs text-ink-3">UTR {p.utr}</span>}
+                          {p.hasStatement && <StatementLink storeId={storeId} payout={p} />}
                         </>
                       ) : (
                         <span className="text-ink-3">{p.status.replace(/_/g, ' ').toLowerCase()}</span>
