@@ -45,6 +45,10 @@ export const CAN = {
   cancelBankChange: ['FOUNDER', 'HEAD_OF_OPS', 'FINANCE', 'SUPPORT'] as AdminRole[],
   /** A shop's next payout, payout history and statements (mirrors ROLES.VIEW_PAYOUTS). */
   viewPayouts: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'FINANCE', 'SUPPORT', 'AUDITOR'] as AdminRole[],
+  /** Customer refunds that failed or are stuck (mirrors ROLES.VIEW_REFUNDS). */
+  viewRefunds: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'FINANCE', 'SUPPORT', 'AUDITOR'] as AdminRole[],
+  /** Send a failed refund again (mirrors ROLES.RETRY_REFUNDS). */
+  retryRefunds: ['FOUNDER', 'HEAD_OF_OPS', 'FINANCE'] as AdminRole[],
   /** Assign / change / remove drivers (mirrors DISPATCH on the API). */
   dispatch: ['FOUNDER', 'HEAD_OF_OPS', 'REGIONAL_HEAD', 'CITY_OPS', 'DISPATCHER', Z, S, D, A, P] as AdminRole[],
 };

@@ -29,6 +29,7 @@ import AmProfile from './screens/am/AmProfile';
 import RiderApplications from './screens/RiderApplications';
 import RiderPayoutAccounts from './screens/RiderPayoutAccounts';
 import ShopBankAccounts from './screens/ShopBankAccounts';
+import Refunds from './screens/Refunds';
 import DriverAssignment from './screens/DriverAssignment';
 import RiderReview from './screens/RiderReview';
 import Attendance from './screens/Attendance';
@@ -64,6 +65,7 @@ export default function App() {
               {import.meta.env.DEV && <Route path="/dev/messages" element={<DevMessages />} />}
               <Route path="/documents" element={<Documents />} />
               <Route path="/bank-accounts" element={<ShopBankAccounts />} />
+              <Route path="/refunds" element={<Refunds />} />
               <Route path="/stores/:storeId" element={<StoreReview />} />
               <Route path="/dispatch" element={<DriverAssignment />} />
               <Route path="/riders" element={<RiderApplications />} />

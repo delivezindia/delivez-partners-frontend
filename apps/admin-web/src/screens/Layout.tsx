@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BadgePercent, Landmark, Bike, BarChart3, Car, ClipboardList, Clock, FileCheck2, KeyRound, LayoutDashboard, LifeBuoy, Map, MapPinned, MessageSquareText, ScrollText, ShieldCheck, Store, Truck, Users, type LucideIcon } from 'lucide-react';
+import { Activity, BadgePercent, Landmark, RotateCcw, Bike, BarChart3, Car, ClipboardList, Clock, FileCheck2, KeyRound, LayoutDashboard, LifeBuoy, Map, MapPinned, MessageSquareText, ScrollText, ShieldCheck, Store, Truck, Users, type LucideIcon } from 'lucide-react';
 import { api, useAuth } from '../lib/api';
 import { CAN, can, DISPATCH_ONLY, type AdminMe, type AdminRole } from '../lib/types';
 import { Brand } from '../components/ui';
@@ -23,6 +23,7 @@ const NAV: { to: string; label: string; icon: LucideIcon; end?: boolean; roles?:
   { to: '/coupons', label: 'Coupons', icon: BadgePercent, roles: CAN.couponsView },
   { to: '/documents', label: 'Documents', icon: FileCheck2 },
   { to: '/bank-accounts', label: 'Shop bank accounts', icon: Landmark, roles: CAN.cancelBankChange },
+  { to: '/refunds', label: 'Refunds', icon: RotateCcw, roles: CAN.viewRefunds },
   { to: '/team', label: 'Team', icon: Users, roles: CAN.team },
   { to: '/map', label: 'Map & areas', icon: MapPinned },
   { to: '/permissions', label: 'Roles', icon: KeyRound },
