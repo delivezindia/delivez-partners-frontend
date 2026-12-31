@@ -681,6 +681,7 @@ type NextPayout =
       notYetDue: { online: number; from: string | null; cash: number };
       onHold: number;
       reserve: { held: number; nextReleaseOn: string | null };
+      bank?: { paidTo: string | null; newAccount: string | null };
     };
 
 const NEXT_HEADLINE: Record<string, string> = {
@@ -725,7 +726,13 @@ function NextPayoutCard() {
           </p>
         )}
         {data.state === 'DUE' && <p className="mt-1 text-sm text-ink-2">From {d.orders} order{d.orders === 1 ? '' : 's'} and charges up to today. It goes out in the next payment finance makes.</p>}
-        {data.state === 'BANK_CHANGE' && <p className="mt-1 text-sm text-ink-2">This is paid as soon as finance approves your new payout account.</p>}
+        {data.state === 'BANK_CHANGE' && (
+          <p className="mt-1 text-sm text-ink-2">
+            {data.bank?.newAccount
+              ? `Finance is checking your new account ending ${data.bank.newAccount}. This is paid as soon as it is approved.`
+              : 'This is paid as soon as finance approves your new payout account.'}
+          </p>
+        )}
         {(data.state === 'DUE' || data.state === 'BANK_CHANGE') && (
           <dl className="mt-4 grid max-w-md grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
             <dt className="text-ink-3">Sales</dt>
@@ -755,6 +762,12 @@ function NextPayoutCard() {
             </li>
           )}
         </ul>
+        {data.bank?.paidTo && (
+          <p className="mt-3 text-xs text-ink-3" data-paid-to>
+            Payouts go to your account ending {data.bank.paidTo}
+            {data.bank.newAccount ? ` until your new account ending ${data.bank.newAccount} is approved` : ''}.
+          </p>
+        )}
       </div>
     </Card>
   );

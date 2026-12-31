@@ -16,6 +16,7 @@ type Next =
       notYetDue: { online: number; from: string | null; cash: number };
       onHold: number;
       reserve: { held: number; nextReleaseOn: string | null };
+      bank?: { paidTo: string | null; newAccount: string | null };
     };
 type Payout = { id: string; periodStart: string; periodEnd: string; grossSales: number; commission: number; refunds: number; adjustments: number; netPayable: number; status: string; utr: string | null; paidAt: string | null; hasStatement?: boolean };
 type ShopPayouts = { next: Next; vault: { merchant: string; run: string | null } | null; totalPaid: number; lastPaidAt: string | null; payouts: Payout[] };
@@ -36,7 +37,9 @@ function nextLine(n: Next): string {
     case 'PAYING':
       return `${rs(n.paying!.amount)} is in a payment ${n.paying!.approved ? 'approved by finance and being sent' : 'waiting for finance approval'}.`;
     case 'BANK_CHANGE':
-      return `${rs(n.due.amount)} is ready but held until finance approves the shop’s new payout account.`;
+      return n.bank?.newAccount
+        ? `${rs(n.due.amount)} is ready but held: the partner app has account ••${n.bank.newAccount} and Vault pays ••${n.bank.paidTo ?? '—'}. Finance approves the bank change on Vault’s Settlement configuration, or confirms paying the old account in the run.`
+        : `${rs(n.due.amount)} is ready but held until finance approves the shop’s new payout account.`;
     case 'DUE':
       return `${rs(n.due.amount)} is ready for the next payment (${n.due.orders} order${n.due.orders === 1 ? '' : 's'}).`;
     case 'WAITING':
@@ -86,6 +89,12 @@ export function ShopPayoutsCard({ storeId }: { storeId: string }) {
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-ink-3">Next payout</p>
             <p className="mt-1 text-sm" data-next-line>{nextLine(data.next)}</p>
+            {"bank" in data.next && data.next.bank?.paidTo && (
+              <p className={`mt-1 text-xs ${data.next.bank.newAccount ? "font-bold text-dz-red" : "text-ink-3"}`} data-paid-to>
+                Vault pays account ••{data.next.bank.paidTo}
+                {data.next.bank.newAccount ? `; the partner app has ••${data.next.bank.newAccount}. Runs leave this shop out until finance approves the bank change in Vault or confirms the old account.` : "."}
+              </p>
+            )}
             {'due' in data.next && (data.next.notYetDue.online > 0 || data.next.notYetDue.cash > 0 || data.next.onHold > 0 || data.next.reserve.held > 0) && (
               <ul className="mt-2 space-y-0.5 text-xs text-ink-2">
                 {data.next.notYetDue.online > 0 && <li>{rs(data.next.notYetDue.online)} online payments not due yet{data.next.notYetDue.from ? `, ready from ${day(data.next.notYetDue.from)}` : ''}</li>}
