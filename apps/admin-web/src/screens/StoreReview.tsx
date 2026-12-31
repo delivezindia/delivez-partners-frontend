@@ -7,6 +7,7 @@ import { DocReview } from '../components/DocReview';
 import { Button, Card, ErrorBox, fmtDate, inputCls, Modal, StatusChip, Switch } from '../components/ui';
 import { useMe } from './Layout';
 import { CheckBankModal } from './ShopBankAccounts';
+import { ShopPayoutsCard } from '../components/ShopPayouts';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const rupees = (p: number) => `₹${(p / 100).toLocaleString('en-IN')}`;
@@ -147,6 +148,8 @@ export default function StoreReview() {
             )}
           </Card>
 
+          {can(role, CAN.viewPayouts) && <ShopPayoutsCard storeId={storeId} />}
+
           {s && (
             <div className="grid gap-5 lg:grid-cols-2">
               <Card title="Business">
@@ -208,7 +211,7 @@ export default function StoreReview() {
                 />
               </Card>
 
-              <Card title="Payouts">
+              <Card title="Payout account">
                 {o!.bank ? (
                   <Rows
                     rows={[
