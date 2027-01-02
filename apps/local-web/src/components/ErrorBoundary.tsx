@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportScreenCrash } from '../../../../packages/ui/src/report-errors';
 import { useLocation } from 'react-router-dom';
 import { TriangleAlert } from 'lucide-react';
 import { Button } from './ui';
@@ -21,6 +22,7 @@ class Boundary extends Component<{ children: ReactNode; resetKey: string }, { fa
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Screen crashed:', error, info.componentStack);
+    reportScreenCrash(error, info.componentStack);
     if (!STALE_CHUNK.test(error.message)) return;
     try {
       const last = Number(sessionStorage.getItem(RELOADED_AT) ?? 0);

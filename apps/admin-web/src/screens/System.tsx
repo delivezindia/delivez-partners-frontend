@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import { api, errorText } from '../lib/api';
 import { Button, Card, ErrorBox, PageHead } from '../components/ui';
@@ -139,6 +139,116 @@ export default function System() {
           </div>
         </>
       )}
+      <AppErrors />
     </div>
+  );
+}
+
+interface AppError {
+  id: string;
+  source: 'API' | 'PARTNERS' | 'ADMIN' | 'LOCAL' | 'RIDER';
+  message: string;
+  stack: string | null;
+  where: string | null;
+  release: string | null;
+  count: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastCorrelationId: string | null;
+  userAgent: string | null;
+  resolvedAt: string | null;
+}
+const SOURCE: Record<AppError['source'], string> = { API: 'API', PARTNERS: 'Partner app', ADMIN: 'Admin console', LOCAL: 'Customer app', RIDER: 'Rider app' };
+const STATES = [
+  ['open', 'Not fixed'],
+  ['fixed', 'Marked fixed'],
+  ['all', 'All'],
+] as const;
+
+/** Errors people hit in the apps and the API, grouped; mark one fixed after a fix is deployed. */
+function AppErrors() {
+  const [state, setState] = useState<(typeof STATES)[number][0]>('open');
+  const [source, setSource] = useState<'' | AppError['source']>('');
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: ['app-errors', state, source],
+    queryFn: () => api<{ items: AppError[]; open: number; last24h: number }>(`/admin/system/errors?state=${state}${source ? `&source=${source}` : ''}`),
+    refetchInterval: 60_000,
+    staleTime: 0, // switching tabs shows the latest, not a cached list
+  });
+  const act = useMutation({
+    mutationFn: ({ id, to }: { id: string; to: 'resolve' | 'reopen' }) => api(`/admin/system/errors/${id}/${to}`, { method: 'POST' }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['app-errors'] });
+      void qc.invalidateQueries({ queryKey: ['system-status'] });
+    },
+  });
+  const d = q.data;
+
+  return (
+    <Card
+      title={`App errors${d ? ` · ${d.open} not fixed` : ''}`}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-lg border border-line p-0.5" role="tablist" aria-label="Which errors">
+            {STATES.map(([k, label]) => (
+              <button key={k} type="button" role="tab" aria-selected={state === k} onClick={() => setState(k)} className={`rounded-md px-3 py-1 text-sm font-bold ${state === k ? 'bg-ink text-white' : 'text-ink-2'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <select aria-label="From" value={source} onChange={(e) => setSource(e.target.value as typeof source)} className="h-9 rounded-lg border border-line bg-white px-2 text-sm font-semibold">
+            <option value="">Every app</option>
+            {Object.entries(SOURCE).map(([k, v]) => (
+              <option key={k} value={k}>{v}</option>
+            ))}
+          </select>
+        </div>
+      }
+    >
+      <p className="mb-3 text-sm text-ink-3">
+        Screens that crashed and server errors, grouped: the same error again only adds to its count. Numbers, emails and tokens are removed before anything is stored. Mark an error fixed once the fix is live — it opens again by itself if it comes back.
+      </p>
+      <ErrorBox error={q.error ? errorText(q.error) : act.error ? errorText(act.error) : null} />
+      {d && d.items.length === 0 && (
+        <p className="flex items-center gap-2 py-3 text-sm font-semibold text-dz-green" data-errors-empty>
+          {ICON.ok} {state === 'open' ? 'No errors waiting for a fix.' : 'Nothing here.'}
+        </p>
+      )}
+      <ul className="divide-y divide-line">
+        {d?.items.map((e) => (
+          <li key={e.id} className="py-3" data-app-error={e.source}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="break-words font-mono text-sm font-bold">{e.message}</p>
+                <p className="mt-1 text-xs text-ink-3">
+                  <b className="text-ink-2">{SOURCE[e.source]}</b>
+                  {e.where && <> · {e.where}</>} · {e.count} time{e.count === 1 ? '' : 's'} · last {when(e.lastSeenAt)} · first {when(e.firstSeenAt)}
+                  {e.release && <> · build {e.release}</>}
+                  {e.resolvedAt && <> · marked fixed {when(e.resolvedAt)}</>}
+                </p>
+              </div>
+              {e.resolvedAt ? (
+                <Button variant="outline" className="min-h-9 px-3 text-sm" disabled={act.isPending} onClick={() => act.mutate({ id: e.id, to: 'reopen' })}>
+                  Open again
+                </Button>
+              ) : (
+                <Button variant="dark" className="min-h-9 px-3 text-sm" disabled={act.isPending} onClick={() => act.mutate({ id: e.id, to: 'resolve' })}>
+                  Mark fixed
+                </Button>
+              )}
+            </div>
+            {(e.stack || e.lastCorrelationId || e.userAgent) && (
+              <details className="mt-2">
+                <summary className="cursor-pointer text-xs font-bold text-ink-2">Details for the developers</summary>
+                {e.lastCorrelationId && <p className="mt-1 text-xs text-ink-3">Request id (search the API log for it): <span className="font-mono">{e.lastCorrelationId}</span></p>}
+                {e.userAgent && <p className="mt-1 text-xs text-ink-3">Browser: {e.userAgent}</p>}
+                {e.stack && <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-soft p-3 text-xs leading-relaxed">{e.stack}</pre>}
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
