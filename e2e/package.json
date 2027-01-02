@@ -1,0 +1,12 @@
+{
+  "name": "delivez-e2e",
+  "private": true,
+  "description": "Browser test of the whole order journey: customer app, partner app, admin console and the API.",
+  "scripts": {
+    "test": "playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

@@ -25,3 +25,72 @@ jobs:
         run: pnpm i18n:check
       - run: pnpm typecheck
       - run: pnpm build
+
+  journey:
+    name: Order journey in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: delivez
+          POSTGRES_PASSWORD: delivez
+          POSTGRES_DB: delivez_core
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U delivez" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://delivez:delivez@localhost:5432/delivez_core?schema=public
+      PAYMENT_GATEWAY: dummy
+      API_PORT: 4000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the API (delivez-partners-backend)
+        uses: actions/checkout@v4
+        with:
+          repository: delivezindia/delivez-partners-backend
+          path: backend
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            backend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Build the API on a fresh, seeded database
+        working-directory: backend
+        run: |
+          pnpm install --frozen-lockfile
+          (cd packages/db && npx prisma migrate deploy && npx tsx prisma/seed.ts)
+          pnpm build
+      - name: Start the API, customer app, partner app and admin console
+        run: |
+          (cd backend/apps/core-api && nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &)
+          (cd apps/local-web && nohup npx vite --port 5175 --strictPort > "$RUNNER_TEMP/local-web.log" 2>&1 &)
+          (cd apps/partners-web && nohup npx vite --port 5173 --strictPort > "$RUNNER_TEMP/partners-web.log" 2>&1 &)
+          (cd apps/admin-web && nohup npx vite --port 5174 --strictPort > "$RUNNER_TEMP/admin-web.log" 2>&1 &)
+          for url in http://localhost:4000/v1/health http://localhost:5175 http://localhost:5173 http://localhost:5174; do
+            for i in $(seq 1 60); do curl -sf "$url" > /dev/null && break; sleep 2; done
+            curl -sf "$url" > /dev/null || { echo "Not up: $url"; tail -50 "$RUNNER_TEMP"/*.log; exit 1; }
+          done
+      - name: Order journey
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - name: API and app logs
+        if: failure()
+        run: tail -80 "$RUNNER_TEMP"/*.log
+      - name: Keep the report, screenshots and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: order-journey
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
