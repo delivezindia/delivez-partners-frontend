@@ -16,6 +16,8 @@ export function MiniBars({ bars, height = 120, label }: { bars: Bar[]; height?: 
   const [active, setActive] = useState<number | null>(null);
   const max = Math.max(1, ...bars.map((b) => b.value));
   const every = Math.max(1, Math.ceil(bars.length / 6));
+  // The last label is always shown; drop the regular one just before it when the two would touch.
+  const lastRegular = Math.floor((bars.length - 1) / every) * every;
   return (
     <figure className="m-0" aria-label={label}>
       <div className="relative flex items-end gap-[2px] border-b border-line" style={{ height }} onMouseLeave={() => setActive(null)}>
@@ -47,8 +49,11 @@ export function MiniBars({ bars, height = 120, label }: { bars: Bar[]; height?: 
       </div>
       <div className="mt-1 flex gap-[2px] text-[10px] text-ink-3" aria-hidden>
         {bars.map((b, i) => (
-          <span key={i} className="flex-1 truncate text-center">
-            {i % every === 0 || i === bars.length - 1 ? b.label : ''}
+          <span key={i} className="relative h-4 flex-1">
+            {((i % every === 0 && !(i !== bars.length - 1 && bars.length - 1 - i < every / 2 && i === lastRegular)) || i === bars.length - 1) && (
+              // Labels may be wider than a thin bar: let them spill over their neighbours, kept inside the chart at the ends.
+              <span className={`absolute top-0 whitespace-nowrap ${i === bars.length - 1 ? 'right-0' : i === 0 ? 'left-0' : 'left-1/2 -translate-x-1/2'}`}>{b.label}</span>
+            )}
           </span>
         ))}
       </div>

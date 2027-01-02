@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Download, Receipt, TrendingUp } from 'lucide-react';
 import { api } from '../lib/api';
@@ -41,6 +42,9 @@ export function SalesCard({ storeId }: { storeId: string }) {
         <h2 className="flex items-center gap-2 text-xl">
           <TrendingUp className="h-5 w-5" aria-hidden /> {t('sales.title')}
         </h2>
+        <Link to={`/stores/${storeId}/insights`} className="text-sm font-bold underline sm:mr-auto" data-more-insights>
+          {t('in.more')}
+        </Link>
         <div className="flex gap-1" role="radiogroup" aria-label={t('sales.title')}>
           {RANGES.map((r) => (
             <button key={r.days} type="button" role="radio" aria-checked={days === r.days} onClick={() => setDays(r.days)} className={`rounded-full border-[1.5px] px-3 py-1 text-sm font-bold ${days === r.days ? 'border-black bg-black text-white' : 'border-line bg-white'}`}>

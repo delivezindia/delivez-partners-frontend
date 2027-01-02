@@ -27,6 +27,7 @@ const Help = lazyPage(() => import('./screens/store/Help'));
 const Import = lazyPage(() => import('./screens/store/Import'));
 const Inventory = lazyPage(() => import('./screens/store/Inventory'));
 const Reviews = lazyPage(() => import('./screens/store/Reviews'));
+const Insights = lazyPage(() => import('./screens/store/Insights'));
 const StartOnboarding = lazyPage(() => import('./screens/onboarding/StartOnboarding'));
 const OnboardingWizard = lazyPage(() => import('./screens/onboarding/OnboardingWizard'));
 const Home = lazyPage(() => import('./site/pages/Home'));
@@ -92,6 +93,7 @@ export default function App() {
                 <Route path="menu/import" element={<Import />} />
                 <Route path="inventory" element={<Inventory />} />
                 <Route path="reviews" element={<Reviews />} />
+                <Route path="insights" element={<Insights />} />
               </Route>
               <Route path="/onboarding/new" element={<RequireAuth><StartOnboarding /></RequireAuth>} />
               <Route path="/onboarding/:storeId" element={<RequireAuth><OnboardingWizard /></RequireAuth>} />
